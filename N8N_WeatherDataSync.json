@@ -1,0 +1,289 @@
+{
+  "name": "WeatherDataSync",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -192,
+        -160
+      ],
+      "id": "55c9ca26-7d36-4f06-a290-37a6383093e8",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "jsCode": "const cities = [\n  { city_id: 1701668, name: \"Manila\" },\n  { city_id: 1717512, name: \"Cebu\" },\n  { city_id: 1683967, name: \"Davao\" },\n];\n\nreturn cities.map(c => ({\n  json: {\n    city_id: c.city_id,\n    name: c.name,\n    temp: Number((28 + Math.random() * 6).toFixed(1)),\n    feels_like: Number((32 + Math.random() * 5).toFixed(1)),\n    humidity: Math.floor(70 + Math.random() * 20),\n    conditions: \"Clouds\",\n    description: \"scattered clouds\",\n    wind_speed: Number((Math.random() * 5).toFixed(1)),\n    weather_at: new Date().toISOString(),\n  }\n}));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        208,
+        480
+      ],
+      "id": "f92bcd78-d5b8-49c3-97da-2344ff12a0e3",
+      "name": "Mock Data"
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().map(o => ({\n  city_id: o.json.id,\n  name: o.json.name,\n  country: o.json.sys.country,\n  lat: o.json.coord.lat,\n  lon: o.json.coord.lon,\n  temp: o.json.main.temp,\n  feels_like: o.json.main.feels_like,\n  humidity: o.json.main.humidity,\n  conditions: o.json.weather[0].main,\n  description: o.json.weather[0].description,\n  wind_speed: o.json.wind.speed,\n  weather_at: new Date(o.json.dt * 1000).toISOString() \n}))"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        256,
+        -160
+      ],
+      "id": "7c23fdb7-0886-4773-b56c-12d43b127f42",
+      "name": "Transform/Map"
+    },
+    {
+      "parameters": {
+        "jsCode": "return [\n  { json: { city_id: 1701668, name: \"Manila\" } },\n  { json: { city_id: 1717512, name: \"Cebu\" } },\n  { json: { city_id: 7521309, name: \"Davao\" } },\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -32,
+        -160
+      ],
+      "id": "839f7740-4e43-4d35-b5e9-091a117a4e01",
+      "name": "CITY_ID"
+    },
+    {
+      "parameters": {
+        "url": "https://api.openweathermap.org/data/2.5/weather",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "q",
+              "value": "={{ $json.name }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        112,
+        -160
+      ],
+      "id": "b3fd7016-274a-4dc8-afcb-d7563f81d7b4",
+      "name": "GET OpenWeather",
+      "credentials": {
+        "httpQueryAuth": {
+          "id": "jdaESl9oQ0xfjxdm",
+          "name": "OPENWEATHER_APPID"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "https://dnxbpznrtiklnrxklorb.supabase.co/rest/v1/cities?select=*",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        400,
+        -160
+      ],
+      "id": "ea2a08fa-73f5-4309-8fcd-f28cb137c6ce",
+      "name": "Read CITIES From SUPABASE",
+      "alwaysOutputData": true,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "yiH8vDVbDavWSZO2",
+          "name": "SUPABASE_API_HEADER_KEY"
+        },
+        "supabaseApi": {
+          "id": "9Yhth06oIa3MlgWx",
+          "name": "N8N_SUPABASE_CREDENTIAL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Fresh weather\nconst incoming = $('Transform/Map').all().map(i => i.json)\n\n// existing rows from the read node\nconst existingItems = $input.all().map(i => i.json)\nconst existing = {}\nfor (const row of existingItems) {\n  if (row && row.city_id != null) existing[row.city_id] = row;\n}\n\nconst results = [];\nfor (const city of incoming) {\n  const prev = existing[city.city_id];\n  let status;\n  if (!prev) {\n    status = \"new\";\n  } else if (\n    prev.temp !== city.temp ||\n    prev.conditions !== city.conditions ||\n    prev.humidity !== city.humidity\n  ) {\n    status = \"changed\";\n  } else {\n    status = \"unchanged\";\n  }\n  results.push({ json: { ...city, _status: status } });\n}\n\nreturn results;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        560,
+        -160
+      ],
+      "id": "0a2fedb2-498b-4a9d-aa2d-25bca4188e73",
+      "name": "Diff and Reduce"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://dnxbpznrtiklnrxklorb.supabase.co/rest/v1/cities",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Prefer",
+              "value": "resolution=merge-duplicates"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"city_id\": {{ $json.city_id }},\n  \"name\": \"{{ $json.name }}\",\n  \"country\": \"{{ $json.country }}\",\n  \"lat\": {{ $json.lat }},\n  \"lon\": {{ $json.lon }},\n  \"temp\": {{ $json.temp }},\n  \"feels_like\": {{ $json.feels_like }},\n  \"humidity\": {{ $json.humidity }},\n  \"conditions\": \"{{ $json.conditions }}\",\n  \"description\": \"{{ $json.description }}\",\n  \"wind_speed\": {{ $json.wind_speed }},\n  \"weather_at\": \"{{ $json.weather_at }}\",\n  \"updated_at\": \"{{ new Date().toISOString() }}\"\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        720,
+        -256
+      ],
+      "id": "46eeffe4-ed01-4732-a14b-05aad3e84c65",
+      "name": "Upsert to CITIES",
+      "credentials": {
+        "supabaseApi": {
+          "id": "9Yhth06oIa3MlgWx",
+          "name": "N8N_SUPABASE_CREDENTIAL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://dnxbpznrtiklnrxklorb.supabase.co/rest/v1/readings",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"city_id\": {{ $json.city_id }},\n  \"temp\": {{ $json.temp }},\n  \"feels_like\": {{ $json.feels_like }},\n  \"humidity\": {{ $json.humidity }},\n  \"conditions\": \"{{ $json.conditions }}\",\n  \"wind_speed\": {{ $json.wind_speed }},\n  \"weather_at\": \"{{ $json.weather_at }}\"\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        720,
+        -64
+      ],
+      "id": "d8ec4577-ae75-4e88-a38a-3b95169926f4",
+      "name": "INSERT TO READINGS",
+      "alwaysOutputData": true,
+      "credentials": {
+        "supabaseApi": {
+          "id": "9Yhth06oIa3MlgWx",
+          "name": "N8N_SUPABASE_CREDENTIAL"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "CITY_ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mock Data": {
+      "main": [
+        []
+      ]
+    },
+    "CITY_ID": {
+      "main": [
+        [
+          {
+            "node": "GET OpenWeather",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GET OpenWeather": {
+      "main": [
+        [
+          {
+            "node": "Transform/Map",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Transform/Map": {
+      "main": [
+        [
+          {
+            "node": "Read CITIES From SUPABASE",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read CITIES From SUPABASE": {
+      "main": [
+        [
+          {
+            "node": "Diff and Reduce",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Diff and Reduce": {
+      "main": [
+        [
+          {
+            "node": "Upsert to CITIES",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "INSERT TO READINGS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upsert to CITIES": {
+      "main": [
+        []
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "10d83172-8470-4d82-9371-9ddf87626c57",
+  "meta": {
+    "instanceId": "3f04cccd47c732579f050589e80f43b4d2bd2fd83665bc9fedd707a183a837c3"
+  },
+  "nodeGroups": [],
+  "id": "Q6bevNPSQ5kuf98D",
+  "tags": []
+}
